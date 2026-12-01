@@ -19,11 +19,25 @@ class AuthController extends Controller
     public function login(Request $request) 
     {
         $credentials = $request->validate([
-            'email'    => 'required|email',
-            'password' => 'required'
+            'email'         => 'required|email',
+            'password'      => 'required',
+            'selected_role' => 'required|in:miner,admin',
         ]);
 
-        if (Auth::attempt($credentials)) {
+        if (Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']])) {
+            $user = Auth::user();
+
+            // Ensure the selected login role matches the user's actual role in the database
+            if ($user->role !== $credentials['selected_role']) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return back()->withErrors([
+                    'email' => 'This account does not have ' . $credentials['selected_role'] . ' access.',
+                ])->withInput($request->only('email', 'selected_role'));
+            }
+
             $request->session()->regenerate();
             
             // Redirect admins to admin panel and regular miners to user dashboard
@@ -34,7 +48,9 @@ class AuthController extends Controller
             return redirect()->intended('/dashboard');
         }
 
-        return back()->withErrors(['email' => 'Invalid credentials provided.']);
+        return back()->withErrors([
+            'email' => 'Invalid credentials provided.',
+        ])->withInput($request->only('email', 'selected_role'));
     }
 
     public function showRegister() 
@@ -82,9 +98,13 @@ class AuthController extends Controller
     {
         $user = Auth::user();
 
-        // If user is an admin, redirect them to the dedicated admin dashboard view
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        // Block admins from accessing the regular user/miner dashboard with 403 Forbidden
         if ($user->role === 'admin') {
-            return redirect()->route('admin.dashboard');
+            abort(403, 'Unauthorized access. Administrators cannot access the user dashboard.');
         }
 
         $decryptedId = 'N/A';
@@ -103,15 +123,49 @@ class AuthController extends Controller
 
     public function adminDashboard()
     {
+        $user = Auth::user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized access. Only administrators can access the admin dashboard.');
+        }
+
         // Fetch all users and all registered skills across the platform for admin overview
         $users = User::all();
         $skills = Skill::with('user')->get();
 
-        $totalMiners = $users->where('role', 'miner')->count();
-        $totalAdmins = $users->where('role', 'admin')->count();
-        $totalSkills = $skills->count();
+        $totalAccounts = $users->count();
+        $totalMiners   = $users->where('role', 'miner')->count();
+        $totalAdmins   = $users->where('role', 'admin')->count();
+        $totalSkills   = $skills->count();
 
-        return view('admin.dashboard', compact('users', 'skills', 'totalMiners', 'totalAdmins', 'totalSkills'));
+        // Group skills by category for the bar chart
+        $groupedByCategory = $skills->groupBy(function ($skill) {
+            return $skill->category ?: 'Uncategorized';
+        })->map->count();
+
+        $chartCategories     = $groupedByCategory->keys()->values();
+        $chartCategoryCounts = $groupedByCategory->values();
+
+        // Group skills by proficiency level if needed for additional breakdown
+        $groupedByProficiency = $skills->groupBy(function ($skill) {
+            return $skill->proficiency ?: 'Unspecified';
+        })->map->count();
+
+        $chartProficiencies     = $groupedByProficiency->keys()->values();
+        $chartProficiencyCounts = $groupedByProficiency->values();
+
+        return view('admin.dashboard', compact(
+            'users',
+            'skills',
+            'totalAccounts',
+            'totalMiners',
+            'totalAdmins',
+            'totalSkills',
+            'chartCategories',
+            'chartCategoryCounts',
+            'chartProficiencies',
+            'chartProficiencyCounts'
+        ));
     }
 
     public function logout(Request $request) 

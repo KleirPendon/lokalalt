@@ -12,7 +12,11 @@ class Application extends Model
     protected $fillable = [
         'user_id',
         'opportunity_id',
+        'skill_id',
+        'availability',
+        'motivation',
         'status',
+        'admin_remarks',
     ];
 
     public function user()
@@ -23,5 +27,10 @@ class Application extends Model
     public function opportunity()
     {
         return $this->belongsTo(Opportunity::class);
+    }
+
+    public function skill()
+    {
+        return $this->belongsTo(Skill::class);
     }
 }

@@ -10,8 +10,9 @@ class AdminController extends Controller
 {
     public function index()
     {
-        // Ensure only admin can access
-        if (Auth::user()->role !== 'admin') {
+        $user = Auth::user();
+
+        if (!$user || $user->role !== 'admin') {
             abort(403, 'Unauthorized action.');
         }
 
@@ -23,7 +24,9 @@ class AdminController extends Controller
 
     public function users()
     {
-        if (Auth::user()->role !== 'admin') {
+        $user = Auth::user();
+
+        if (!$user || $user->role !== 'admin') {
             abort(403, 'Unauthorized action.');
         }
 
@@ -31,16 +34,16 @@ class AdminController extends Controller
         return view('admin.users', compact('users'));
     }
 
-    public function toggleRole($id)
+    public function toggleRole(User $user)
     {
-        if (Auth::user()->role !== 'admin') {
-            return back()->with('error', 'Unauthorized action.');
+        $authUser = Auth::user();
+
+        if (!$authUser || $authUser->role !== 'admin') {
+            abort(403, 'Unauthorized action.');
         }
 
-        $user = User::findOrFail($id);
-
         // Panalipdan ang admin nga dili ma-demote ang iyang kaugalingong account
-        if ($user->id === Auth::id()) {
+        if ($user->id === $authUser->id) {
             return back()->with('error', 'You cannot change your own role.');
         }
 

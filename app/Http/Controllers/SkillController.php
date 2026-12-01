@@ -16,6 +16,11 @@ class SkillController extends Controller
     public function index()
     {
         $user = auth()->user();
+
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
         $decryptedId = null;
         try {
             if ($user->text_government_id_number) {
@@ -34,6 +39,10 @@ class SkillController extends Controller
     {
         $user = auth()->user();
 
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
         if ($user->role === 'admin') {
             $skills = Skill::with('user')->latest()->get();
             return view('registry', [
@@ -51,8 +60,10 @@ class SkillController extends Controller
 
     public function store(Request $request)
     {
-        if (auth()->user()->role === 'admin') {
-            return back()->with('error', 'Administrators are restricted to monitoring mode only.');
+        $user = auth()->user();
+
+        if (!$user || $user->role === 'admin') {
+            abort(403, 'Unauthorized action. Administrators cannot register miner skills.');
         }
 
         $request->validate([
@@ -64,7 +75,7 @@ class SkillController extends Controller
 
         $category = $request->category === 'Others' ? $request->other_category : $request->category;
 
-        auth()->user()->skills()->create([
+        $user->skills()->create([
             'category'          => $category,
             'skill_name'        => $request->skill_name,
             'proficiency_level' => $request->proficiency_level,
@@ -77,10 +88,14 @@ class SkillController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->role === 'admin') {
-            $skill = Skill::findOrFail($id);
-        } else {
-            $skill = $user->skills()->findOrFail($id);
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        $skill = Skill::findOrFail($id);
+
+        if ($user->role !== 'admin' && $skill->user_id !== $user->id) {
+            abort(403, 'Unauthorized action. You can only delete your own skill.');
         }
 
         $skill->delete();
@@ -90,16 +105,24 @@ class SkillController extends Controller
 
     public function notifications()
     {
-        $layout = auth()->user()->role === 'admin' ? 'layouts.admin' : 'layouts.app';
+        $user = auth()->user();
+
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        $layout = $user->role === 'admin' ? 'layouts.admin' : 'layouts.app';
         $notifications = Notification::latest()->get();
-        
+
         return view('notifications', compact('layout', 'notifications'));
     }
 
     public function sendSmsAlert(Request $request)
     {
-        if (auth()->user()->role !== 'admin') {
-            return back()->with('error', 'Unauthorized action.');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can send broadcasts.');
         }
 
         $request->validate([
@@ -108,7 +131,7 @@ class SkillController extends Controller
         ]);
 
         Notification::create([
-            'user_id' => auth()->id(), // Gi-record kinsang Admin ang nagpadala
+            'user_id' => $user->id,
             'title'   => $request->title,
             'message' => $request->message,
             'type'    => 'ANNOUNCEMENT',
@@ -121,8 +144,10 @@ class SkillController extends Controller
 
     public function destroyNotification($id)
     {
-        if (auth()->user()->role !== 'admin') {
-            return back()->with('error', 'Unauthorized action.');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can delete notifications.');
         }
 
         $notification = Notification::findOrFail($id);
@@ -133,16 +158,44 @@ class SkillController extends Controller
 
     public function opportunities()
     {
-        $layout = auth()->user()->role === 'admin' ? 'layouts.admin' : 'layouts.app';
+        $user = auth()->user();
+
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        $layout = $user->role === 'admin' ? 'layouts.admin' : 'layouts.app';
         $opportunities = Opportunity::latest()->get();
 
-        return view('opportunities', compact('layout', 'opportunities'));
+        // Miner: existing applications (keyed by opportunity_id) & registered skills for modal selection
+        $userApplications = $user->role === 'miner'
+            ? Application::where('user_id', $user->id)->get()->keyBy('opportunity_id')
+            : collect();
+
+        $userSkills = $user->role === 'miner'
+            ? $user->skills()->latest()->get()
+            : collect();
+
+        // Admin: all submitted applications for review queue
+        $applications = $user->role === 'admin'
+            ? Application::with(['user', 'opportunity', 'skill'])->latest()->get()
+            : collect();
+
+        return view('opportunities', compact(
+            'layout',
+            'opportunities',
+            'userApplications',
+            'userSkills',
+            'applications'
+        ));
     }
 
     public function storeOpportunity(Request $request)
     {
-        if (auth()->user()->role !== 'admin') {
-            return back()->with('error', 'Unauthorized action.');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can publish opportunities.');
         }
 
         $request->validate([
@@ -164,8 +217,10 @@ class SkillController extends Controller
 
     public function destroyOpportunity($id)
     {
-        if (auth()->user()->role !== 'admin') {
-            return back()->with('error', 'Unauthorized action.');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can delete opportunities.');
         }
 
         $opportunity = Opportunity::findOrFail($id);
@@ -174,15 +229,26 @@ class SkillController extends Controller
         return back()->with('success', 'Opportunity removed successfully!');
     }
 
-    // Gidugang: Para sa pag-handle sa pag-apply sa mga oportunidad
-    public function applyOpportunity($id)
+    // Miner submits screening form from modal instead of one-click direct apply
+    public function applyOpportunity(Request $request, $id)
     {
         $user = auth()->user();
 
-        if ($user->role === 'admin') {
-            return back()->with('error', 'Administrators are restricted from applying to opportunities.');
+        if (!$user || $user->role === 'admin') {
+            abort(403, 'Unauthorized action. Administrators cannot apply to opportunities.');
         }
 
+        if ($user->skills()->count() === 0) {
+            return back()->with('error', 'Please register at least one skill in your Competency Registry before applying.');
+        }
+
+        $validated = $request->validate([
+            'skill_id'     => 'required|exists:skills,id',
+            'availability' => 'required|string|max:100',
+            'motivation'   => 'required|string|min:15|max:1000',
+        ]);
+
+        $skill = $user->skills()->findOrFail($validated['skill_id']);
         $opportunity = Opportunity::findOrFail($id);
 
         $existing = Application::where('user_id', $user->id)
@@ -194,29 +260,87 @@ class SkillController extends Controller
         }
 
         Application::create([
-            'user_id' => $user->id,
+            'user_id'        => $user->id,
             'opportunity_id' => $opportunity->id,
-            'status' => 'Pending',
+            'skill_id'       => $skill->id,
+            'availability'   => $validated['availability'],
+            'motivation'     => $validated['motivation'],
+            'status'         => 'Pending',
         ]);
 
-        return back()->with('success', 'Successfully applied for ' . $opportunity->title . '! The municipal team will review your application.');
+        // Notify when someone applies to an opportunity
+        Notification::create([
+            'user_id' => $user->id,
+            'title'   => 'New Application: ' . $opportunity->title,
+            'message' => $user->name . ' applied for "' . $opportunity->title . '" using skill "' . $skill->skill_name . '" (' . $validated['availability'] . ').',
+            'type'    => 'APPLICATION',
+        ]);
+
+        return back()->with('success', 'Application submitted for ' . $opportunity->title . '! Please wait for municipal review.');
+    }
+
+    // Admin approves or rejects a miner's application
+    public function updateApplicationStatus(Request $request, $id)
+    {
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can update application status.');
+        }
+
+        $validated = $request->validate([
+            'status'        => 'required|in:Approved,Rejected',
+            'admin_remarks' => 'nullable|string|max:255',
+        ]);
+
+        $application = Application::with(['user', 'opportunity'])->findOrFail($id);
+
+        $application->update([
+            'status'        => $validated['status'],
+            'admin_remarks' => $validated['admin_remarks'] ?? null,
+        ]);
+
+        $applicantName = $application->user->name ?? 'Applicant';
+        $opportunityTitle = $application->opportunity->title ?? 'Livelihood Opportunity';
+
+        // Notify when an application is Approved or Rejected
+        Notification::create([
+            'user_id' => $user->id,
+            'title'   => 'Application ' . $validated['status'] . ': ' . $opportunityTitle,
+            'message' => $applicantName . '\'s application for "' . $opportunityTitle . '" was ' . $validated['status'] . '.',
+            'type'    => 'APPLICATION',
+        ]);
+
+        return back()->with('success', 'Application marked as ' . $validated['status'] . '!');
     }
 
     public function contact()
     {
-        $layout = auth()->user()->role === 'admin' ? 'layouts.admin' : 'layouts.app';
+        $user = auth()->user();
+
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        $layout = $user->role === 'admin' ? 'layouts.admin' : 'layouts.app';
         return view('contact', compact('layout'));
     }
 
     public function storeContact(Request $request)
     {
+        $user = auth()->user();
+
+        if (!$user || $user->role === 'admin') {
+            abort(403, 'Unauthorized action. Administrators cannot submit miner inquiries.');
+        }
+
         $request->validate([
             'subject' => 'required|string|max:255',
             'message' => 'required|string|max:1000',
         ]);
 
         Contact::create([
-            'user_id' => auth()->id(),
+            'user_id' => $user->id,
             'subject' => $request->subject,
             'message' => $request->message,
         ]);
@@ -226,21 +350,25 @@ class SkillController extends Controller
 
     public function adminInquiries()
     {
-        if (auth()->user()->role !== 'admin') {
-            return redirect()->route('dashboard')->with('error', 'Unauthorized action.');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can view inquiries.');
         }
 
         $layout = 'layouts.admin';
         $inquiries = Contact::with('user')->latest()->get();
-        
+
         return view('admin.inquiries', compact('layout', 'inquiries'));
     }
 
     // Gidugang: Para sa CSV Export feature
     public function exportCsv()
     {
-        if (auth()->user()->role !== 'admin') {
-            return redirect()->route('dashboard');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can export CSV.');
         }
 
         $fileName = 'lokalalt_skills_registry_' . date('Y-m-d') . '.csv';
@@ -256,7 +384,7 @@ class SkillController extends Controller
 
         $callback = function() use($skills) {
             $file = fopen('php://output', 'w');
-            
+
             // CSV Headers
             fputcsv($file, ['Member Name', 'Email', 'Skill Category', 'Registered Skill', 'Proficiency Level', 'Date Registered']);
 
@@ -280,8 +408,10 @@ class SkillController extends Controller
     // Gidugang: Para sa Printable Reports & PDF view
     public function reportsIndex()
     {
-        if (auth()->user()->role !== 'admin') {
-            return redirect()->route('dashboard')->with('error', 'Unauthorized action.');
+        $user = auth()->user();
+
+        if (!$user || $user->role !== 'admin') {
+            abort(403, 'Unauthorized action. Only administrators can view reports.');
         }
 
         $skills = Skill::with('user')->get();

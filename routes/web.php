@@ -52,6 +52,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/dashboard', [AuthController::class, 'adminDashboard'])->name('admin.dashboard');
     Route::get('/admin/inquiries', [SkillController::class, 'adminInquiries'])->name('admin.inquiries.index');
     Route::post('/admin/users/{user}/toggle-role', [AdminController::class, 'toggleRole'])->name('admin.users.toggleRole');
+    Route::post('/admin/applications/{id}/status', [SkillController::class, 'updateApplicationStatus'])->name('admin.applications.status');
     Route::get('/admin/export/csv', [SkillController::class, 'exportCsv'])->name('admin.export.csv');
     Route::get('/admin/reports', [SkillController::class, 'reportsIndex'])->name('admin.reports');
 });
