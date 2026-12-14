@@ -12,7 +12,10 @@
         <div class="flex items-center gap-3">
             <!-- Quick Access Button to Inquiries -->
             <a href="{{ route('admin.inquiries.index') }}" class="px-4 py-2.5 bg-sage-700 hover:bg-sage-800 text-white font-semibold rounded-xl text-xs transition shadow-sm flex items-center gap-2">
-                <span>📥</span> View Inquiries
+                <svg class="w-4 h-4 shrink-0 text-emerald-200" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
+                </svg>
+                <span>View Inquiries</span>
             </a>
         </div>
     </div>
@@ -21,7 +24,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="bg-white p-3 rounded-xl border border-sage-200 shadow-sm">
             <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Total Accounts</p>
-            <h3 class="text-xl font-bold text-sage-800">{{ $users->count() }}</h3>
+            <h3 class="text-xl font-bold text-sage-800">{{ $totalAccounts ?? (isset($users) ? $users->count() : 0) }}</h3>
         </div>
         <div class="bg-white p-3 rounded-xl border border-sage-200 shadow-sm">
             <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Active Miners</p>
@@ -86,11 +89,10 @@
                         <th class="py-2 px-2.5 font-bold">Registered Skill</th>
                         <th class="py-2 px-2.5 font-bold">Proficiency</th>
                         <th class="py-2 px-2.5 font-bold">System Role</th>
-                        <th class="py-2 px-2.5 font-bold text-center">Action</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-sage-100">
-                    @forelse($skills as $skill)
+                    @forelse($skills ?? [] as $skill)
                         <tr class="hover:bg-sage-50/60 transition">
                             <td class="py-2 px-2.5 font-bold text-gray-800">{{ $skill->user->name ?? 'Unknown User' }}</td>
                             <td class="py-2 px-2.5 text-[10px] text-gray-600">
@@ -113,20 +115,10 @@
                                     {{ ucfirst(optional($skill->user)->role ?? 'miner') }}
                                 </span>
                             </td>
-                            <td class="py-2 px-2.5 text-center">
-                                @if($skill->user)
-                                    <form action="{{ route('admin.users.toggleRole', $skill->user->id) }}" method="POST" class="inline">
-                                        @csrf
-                                        <button type="submit" class="bg-sage-600 hover:bg-sage-700 text-white text-[10px] font-semibold px-2 py-0.5 rounded-md shadow-sm transition">
-                                            Toggle Role
-                                        </button>
-                                    </form>
-                                @endif
-                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="text-center py-6 text-gray-400 text-xs">
+                            <td colspan="6" class="text-center py-6 text-gray-400 text-xs">
                                 No skills have been registered by community members yet.
                             </td>
                         </tr>

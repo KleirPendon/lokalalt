@@ -5,9 +5,38 @@
     $user = auth()->user();
     $skills = $user->skills ?? collect();
     $skillCount = $skills->count();
+    $transitionStatus = $skillCount > 0 ? 'In Progress' : 'Getting Started';
+    $step3Status = $skillCount > 0 ? 'In Progress' : 'Upcoming';
+
+    $userAddress = $user->address ?: 'Not specified';
+    $userGender = $user->gender ?: 'Not specified';
+    $userAge = $user->birthdate ? \Carbon\Carbon::parse($user->birthdate)->age . ' yrs old' : 'Not specified';
+    $userBirthdateFormatted = $user->birthdate ? \Carbon\Carbon::parse($user->birthdate)->format('M d, Y') : 'Not specified';
+    $userBirthdateInput = $user->birthdate ? \Carbon\Carbon::parse($user->birthdate)->format('Y-m-d') : '';
+
+    $initials = collect(explode(' ', trim((string) $user->name)))
+        ->filter()
+        ->take(2)
+        ->map(fn ($part) => strtoupper(substr($part, 0, 1)))
+        ->implode('') ?: 'LA';
 @endphp
 
-<div class="max-w-5xl mx-auto space-y-8">
+<div class="max-w-5xl mx-auto pt-3 sm:pt-4 pb-6 space-y-7">
+
+    <!-- Flash / Validation Feedback -->
+    @if(session('success'))
+        <div class="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 font-medium">
+            {{ session('success') }}
+        </div>
+    @endif
+
+    @if($errors->any())
+        <div class="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 space-y-1">
+            @foreach($errors->all() as $error)
+                <p>{{ $error }}</p>
+            @endforeach
+        </div>
+    @endif
 
     <!-- 1. Top Search & Quick Action Bar -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -15,7 +44,7 @@
             <svg class="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
             </svg>
-            <input type="text" name="search" placeholder="Search livelihood programs or skills..."
+            <input type="text" name="search" value="{{ request('search') }}" placeholder="Search livelihood programs or skills..."
                    class="w-full pl-11 pr-4 py-2.5 rounded-2xl bg-white border border-sage-200 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-sage-600 transition">
         </form>
 
@@ -24,23 +53,33 @@
                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-sage-700 hover:bg-sage-800 text-white text-sm font-semibold shadow-sm transition">
                 <span>+ Add Skill</span>
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
                 </svg>
             </a>
         </div>
     </div>
 
-    <!-- 2. Featured Welcome Banner (Inspired by the Hero Banner) -->
-    <div class="rounded-3xl bg-gradient-to-r from-sage-700 via-sage-600 to-emerald-700 text-white p-7 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+    <!-- 2. Featured Welcome Banner -->
+    <div class="scroll-mt-24 rounded-3xl bg-gradient-to-r from-sage-700 via-sage-600 to-emerald-700 text-white p-7 sm:p-8 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
         <div class="space-y-3 max-w-xl">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-xs font-medium tracking-wide">
                 <span class="w-2 h-2 rounded-full bg-emerald-300"></span>
-                <span>Verified {{ ucfirst($user->role) }} &bull; AES-256 Protected</span>
+                <span>Verified {{ ucfirst($user->role) }} &bull; Official Registry</span>
             </div>
 
-            <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">
-                Welcome back, {{ $user->name }}!
-            </h1>
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-base font-bold tracking-wider shrink-0">
+                    {{ $initials }}
+                </div>
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">
+                        Welcome back, {{ $user->name }}!
+                    </h1>
+                    <p class="text-xs text-sage-100 mt-0.5">
+                        {{ $userAddress }}
+                    </p>
+                </div>
+            </div>
 
             <p class="text-sm text-sage-100 leading-relaxed">
                 You currently have <strong class="text-white">{{ $skillCount }} {{ Str::plural('competency', $skillCount) }}</strong> registered.
@@ -56,43 +95,59 @@
                         class="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-medium transition">
                     <span id="id-banner-label">ID: {{ $decryptedId }}</span> &bull; <span id="toggle-id-btn" class="underline">Hide</span>
                 </button>
+                <button type="button" onclick="openProfileModal(false)"
+                        class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-medium transition">
+                    Full Profile
+                </button>
             </div>
         </div>
 
         <!-- Compact Member Summary Panel inside Banner -->
-        <div class="bg-white/10 backdrop-blur-xs border border-white/15 rounded-2xl p-5 min-w-[240px] space-y-2.5 text-xs">
+        <div class="bg-white/10 backdrop-blur-xs border border-white/15 rounded-2xl p-5 w-full lg:w-[290px] shrink-0 space-y-2.5 text-xs">
             <div class="flex items-center justify-between border-b border-white/15 pb-2">
                 <span class="uppercase tracking-wider text-sage-100 font-semibold">Member Profile</span>
                 <span class="px-2 py-0.5 rounded-md bg-emerald-400/20 text-emerald-200 font-semibold">Active</span>
             </div>
             <div class="flex justify-between gap-3">
-                <span class="text-sage-200">Email</span>
+                <span class="text-sage-200 shrink-0">Email</span>
                 <span class="font-medium text-white truncate">{{ $user->email }}</span>
             </div>
             <div class="flex justify-between gap-3">
-                <span class="text-sage-200">Phone</span>
+                <span class="text-sage-200 shrink-0">Phone</span>
                 <span class="font-medium text-white">{{ $user->phone_number ?? 'N/A' }}</span>
             </div>
             <div class="flex justify-between gap-3">
-                <span class="text-sage-200">Status</span>
-                <span class="font-semibold text-emerald-200">{{ $skillCount > 0 ? 'In Progress' : 'Getting Started' }}</span>
+                <span class="text-sage-200 shrink-0">Age &amp; Gender</span>
+                <span class="font-medium text-white text-right">
+                    {{ $user->birthdate ? \Carbon\Carbon::parse($user->birthdate)->age . ' yrs' : 'N/A' }}
+                    &bull;
+                    {{ $user->gender ?: 'N/A' }}
+                </span>
+            </div>
+            <div class="flex justify-between gap-3">
+                <span class="text-sage-200 shrink-0">Address</span>
+                <span class="font-medium text-white text-right truncate max-w-[175px]" title="{{ $userAddress }}">{{ $userAddress }}</span>
+            </div>
+            <div class="flex justify-between gap-3 pt-1 border-t border-white/10">
+                <span class="text-sage-200 shrink-0">Transition Status</span>
+                <span class="font-semibold text-emerald-200">{{ $transitionStatus }}</span>
             </div>
         </div>
     </div>
 
-    <!-- 3. Horizontal Category / Quick Focus Strip (Inspired by "You Need to Hire" Tiles) -->
+    <!-- 3. Horizontal Category / Quick Focus Strip -->
     <div>
         <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-bold text-sage-800">Livelihood &amp; Registry Focus</h2>
             <a href="{{ route('registry') }}"
                class="px-3.5 py-1.5 rounded-xl bg-sage-700 hover:bg-sage-800 text-white text-xs font-semibold transition">
-                View All
+                Open Registry
             </a>
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             <!-- Tile 1: Agriculture -->
-            <a href="{{ route('registry') }}" class="bg-white rounded-2xl p-5 border border-sage-100 hover:border-sage-400 hover:shadow-sm transition text-center group">
+            <a href="{{ route('registry') }}" class="bg-white rounded-2xl p-5 border border-sage-100 hover:border-sage-400 hover:shadow-sm transition text-center">
                 <div class="w-11 h-11 mx-auto rounded-xl bg-emerald-600 text-white flex items-center justify-center mb-3 shadow-xs">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064"/>
@@ -149,7 +204,7 @@
         </div>
     </div>
 
-    <!-- 4. Clean Progress Table (Inspired by "Recruitment Progress" Table) -->
+    <!-- 4. Clean Progress Table -->
     <div>
         <div class="flex items-center justify-between mb-3">
             <h2 class="text-lg font-bold text-sage-800">Transition &amp; Competency Progress</h2>
@@ -170,23 +225,44 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 text-sm">
                     @forelse($skills as $skill)
-                        <tr class="hover:bg-sage-50/70 transition">
-                            <td class="py-4 px-6 font-semibold text-sage-800">
-                                {{ $skill->skill_name ?? $skill->name ?? 'Registered Competency' }}
+                        @php
+                            $skillTitle = $skill->skill_name ?? $skill->name ?? 'Registered Competency';
+                            $skillCategory = $skill->category ?? 'Livelihood Registry';
+                            $skillStatus = $skill->proficiency_level ?? $skill->proficiency ?? 'Verified';
+                            $skillDate = optional($skill->created_at)->format('M d, Y') ?? 'N/A';
+                            $skillNote = 'Registered competency in your livelihood profile on ' . $skillDate . '.';
+                        @endphp
+                        <tr onclick="openProgressModal(this)"
+                            data-title="{{ $skillTitle }}"
+                            data-category="{{ $skillCategory }}"
+                            data-status="{{ $skillStatus }}"
+                            data-note="{{ $skillNote }}"
+                            data-link="{{ route('registry') }}"
+                            data-cta="Go to Registry"
+                            class="hover:bg-sage-50/80 cursor-pointer transition">
+                            <td class="py-4 px-6 font-semibold text-sage-900">
+                                {{ $skillTitle }}
                             </td>
                             <td class="py-4 px-6 text-gray-600">
-                                {{ $skill->category ?? 'Livelihood Registry' }}
+                                {{ $skillCategory }}
                             </td>
                             <td class="py-4 px-6">
                                 <span class="inline-flex items-center gap-2 text-xs font-medium text-sage-800">
                                     <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                    {{ $skill->proficiency ?? 'Verified' }}
+                                    {{ $skillStatus }}
                                 </span>
                             </td>
                         </tr>
                     @empty
-                        <tr class="hover:bg-sage-50/70 transition">
-                            <td class="py-4 px-6 font-semibold text-sage-800">Step 1: Register Competencies</td>
+                        <tr onclick="openProgressModal(this)"
+                            data-title="Step 1: Register Competencies"
+                            data-category="Skills & Livelihood Profile"
+                            data-status="Pending Action"
+                            data-note="Add your existing skills or alternative livelihood interests in the Competency Registry to get started."
+                            data-link="{{ route('registry') }}"
+                            data-cta="Add Competency"
+                            class="hover:bg-sage-50/80 cursor-pointer transition">
+                            <td class="py-4 px-6 font-semibold text-sage-900">Step 1: Register Competencies</td>
                             <td class="py-4 px-6 text-gray-600">Skills &amp; Livelihood Profile</td>
                             <td class="py-4 px-6">
                                 <span class="inline-flex items-center gap-2 text-xs font-medium text-amber-700">
@@ -197,8 +273,15 @@
                         </tr>
                     @endforelse
 
-                    <tr class="hover:bg-sage-50/70 transition">
-                        <td class="py-4 px-6 font-semibold text-sage-800">Step 2: Monitor Web Alerts</td>
+                    <tr onclick="openProgressModal(this)"
+                        data-title="Step 2: Monitor Web Alerts"
+                        data-category="Notifications & Announcements"
+                        data-status="Active Alerts"
+                        data-note="Check municipal notices, training schedules, and application updates on the Alerts & Notifications page."
+                        data-link="{{ route('notifications') }}"
+                        data-cta="View Alerts"
+                        class="hover:bg-sage-50/80 cursor-pointer transition">
+                        <td class="py-4 px-6 font-semibold text-sage-900">Step 2: Monitor Web Alerts</td>
                         <td class="py-4 px-6 text-gray-600">Notifications &amp; Announcements</td>
                         <td class="py-4 px-6">
                             <span class="inline-flex items-center gap-2 text-xs font-medium text-sage-800">
@@ -208,13 +291,20 @@
                         </td>
                     </tr>
 
-                    <tr class="hover:bg-sage-50/70 transition">
-                        <td class="py-4 px-6 font-semibold text-sage-800">Step 3: Apply for Placement</td>
+                    <tr onclick="openProgressModal(this)"
+                        data-title="Step 3: Apply for Placement"
+                        data-category="Co-ops, Municipal & TESDA Grants"
+                        data-status="{{ $step3Status }}"
+                        data-note="Browse available livelihood opportunities, training programs, and cooperative placements."
+                        data-link="{{ route('opportunities') }}"
+                        data-cta="Explore Programs"
+                        class="hover:bg-sage-50/80 cursor-pointer transition">
+                        <td class="py-4 px-6 font-semibold text-sage-900">Step 3: Apply for Placement</td>
                         <td class="py-4 px-6 text-gray-600">Co-ops, Municipal &amp; TESDA Grants</td>
                         <td class="py-4 px-6">
                             <span class="inline-flex items-center gap-2 text-xs font-medium text-sage-800">
                                 <span class="w-2 h-2 rounded-full bg-sage-600"></span>
-                                {{ $skillCount > 0 ? 'In Progress' : 'Upcoming' }}
+                                {{ $step3Status }}
                             </span>
                         </td>
                     </tr>
@@ -223,18 +313,266 @@
         </div>
     </div>
 
+    <!-- Full Member Profile & Edit Modal -->
+    <div id="memberProfileModal"
+         onclick="if (event.target === this) closeProfileModal();"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+        <div class="bg-white rounded-2xl border border-sage-200 max-w-md w-full p-5 shadow-lg space-y-4 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between border-b border-sage-100 pb-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-sage-100 text-sage-800 flex items-center justify-center text-sm font-bold">
+                        {{ $initials }}
+                    </div>
+                    <div>
+                        <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">Full Profile</span>
+                        <h3 class="text-base font-bold text-sage-800 mt-1">{{ $user->name }}</h3>
+                    </div>
+                </div>
+                <button type="button" onclick="closeProfileModal()" class="text-gray-400 hover:text-gray-700 text-lg font-bold leading-none">&times;</button>
+            </div>
+
+            <!-- View Mode -->
+            <div id="profileViewMode" class="space-y-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">Role &amp; Status</span>
+                    <span class="font-semibold text-sage-800">{{ ucfirst($user->role) }} &bull; {{ $transitionStatus }}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">Age &amp; Birthdate</span>
+                    <span class="font-semibold text-sage-800">{{ $userAge }} ({{ $userBirthdateFormatted }})</span>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">Gender</span>
+                    <span class="font-semibold text-sage-800">{{ $userGender }}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">Email Address</span>
+                    <span class="font-semibold text-sage-800 truncate">{{ $user->email }}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">Phone Number</span>
+                    <span class="font-semibold text-sage-800">{{ $user->phone_number ?? 'N/A' }}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">Address</span>
+                    <span class="font-semibold text-sage-800 text-right">{{ $userAddress }}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100 flex justify-between gap-3">
+                    <span class="text-gray-500 font-medium">National ID</span>
+                    <span class="font-semibold text-sage-800">{{ $decryptedId ?? 'N/A' }}</span>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="toggleProfileEdit(true)"
+                            class="px-4 py-2 rounded-xl bg-sage-100 hover:bg-sage-200 text-sage-800 text-xs font-semibold transition">
+                        Edit Profile
+                    </button>
+                    <button type="button" onclick="closeProfileModal()"
+                            class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition">
+                        Close
+                    </button>
+                </div>
+            </div>
+
+            <!-- Edit Mode (All Profile Fields) -->
+            <form id="profileEditForm" action="{{ route('profile.update') }}" method="POST" class="hidden space-y-3 text-xs">
+                @csrf
+                @method('PATCH')
+
+                <div>
+                    <label class="block font-medium text-gray-700 mb-1">Full Name</label>
+                    <input type="text" name="name"
+                           value="{{ old('name', $user->name) }}" required
+                           class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                </div>
+
+                <div>
+                    <label class="block font-medium text-gray-700 mb-1">Email Address</label>
+                    <input type="email" name="email"
+                           value="{{ old('email', $user->email) }}" required
+                           class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">Phone Number (11 Digits)</label>
+                        <input type="text" name="phone_number"
+                               value="{{ old('phone_number', $user->phone_number) }}"
+                               inputmode="numeric" pattern="\d{11}" minlength="11" maxlength="11"
+                               oninput="this.value = this.value.replace(/\D/g, '').slice(0, 11);"
+                               required
+                               class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                    </div>
+
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">National ID (16 Chars)</label>
+                        <input type="text" name="text_government_id_number"
+                               value="{{ old('text_government_id_number', $decryptedId !== 'N/A' ? $decryptedId : '') }}"
+                               minlength="16" maxlength="16" required
+                               class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">Birthdate</label>
+                        <input type="date" name="birthdate"
+                               value="{{ old('birthdate', $userBirthdateInput) }}"
+                               max="{{ date('Y-m-d', strtotime('-1 day')) }}"
+                               class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                    </div>
+
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">Gender</label>
+                        @php $currentGender = old('gender', $user->gender); @endphp
+                        <select name="gender"
+                                class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs bg-white">
+                            <option value="">Not specified</option>
+                            <option value="Female" {{ $currentGender === 'Female' ? 'selected' : '' }}>Female</option>
+                            <option value="Male" {{ $currentGender === 'Male' ? 'selected' : '' }}>Male</option>
+                            <option value="Prefer not to say" {{ $currentGender === 'Prefer not to say' ? 'selected' : '' }}>Prefer not to say</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-medium text-gray-700 mb-1">Address</label>
+                    <input type="text" name="address"
+                           value="{{ old('address', $user->address) }}"
+                           placeholder="e.g., Brgy. Poblacion, Municipality, Province"
+                           class="w-full px-3.5 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="toggleProfileEdit(false)"
+                            class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition">
+                        Cancel
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 rounded-xl bg-sage-700 hover:bg-sage-800 text-white text-xs font-semibold shadow-sm transition">
+                        Save Changes
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Progress / Milestone Detail Modal -->
+    <div id="progressDetailModal"
+         onclick="if (event.target === this) closeProgressModal();"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+        <div class="bg-white rounded-2xl border border-sage-200 max-w-md w-full p-5 shadow-lg space-y-4">
+            <div class="flex items-start justify-between border-b border-sage-100 pb-3">
+                <div>
+                    <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">Transition Milestone</span>
+                    <h3 id="modalProgressTitle" class="text-base font-bold text-sage-800 mt-1.5">Milestone Title</h3>
+                </div>
+                <button type="button" onclick="closeProgressModal()" class="text-gray-400 hover:text-gray-700 text-lg font-bold leading-none">&times;</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100">
+                    <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Category / Stage</p>
+                    <p id="modalProgressCategory" class="font-semibold text-sage-800 mt-0.5">Category</p>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100">
+                    <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Current Status</p>
+                    <p id="modalProgressStatus" class="font-semibold text-sage-800 mt-0.5">Status</p>
+                </div>
+            </div>
+
+            <div class="p-3 rounded-xl border border-sage-100 bg-white text-xs">
+                <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Details &amp; Next Step</p>
+                <p id="modalProgressNote" class="text-xs text-gray-700 leading-relaxed mt-1">Details</p>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="closeProgressModal()" class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition">
+                    Close
+                </button>
+                <a id="modalProgressLink" href="{{ route('registry') }}"
+                   class="px-4 py-2 rounded-xl bg-sage-700 hover:bg-sage-800 text-white text-xs font-semibold shadow-sm transition">
+                    Open Section
+                </a>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 <script>
 let idVisible = true;
-const realId = @json($decryptedId);
+const realId = @json($decryptedId ?? 'N/A');
 
 function toggleIdVisibility() {
     const label = document.getElementById('id-banner-label');
     const btn = document.getElementById('toggle-id-btn');
+    if (!label || !btn) return;
     idVisible = !idVisible;
     label.textContent = idVisible ? `ID: ${realId}` : 'ID: ••••••••';
     btn.textContent = idVisible ? 'Hide' : 'Show';
 }
+
+function toggleProfileEdit(isEditing) {
+    const viewMode = document.getElementById('profileViewMode');
+    const editForm = document.getElementById('profileEditForm');
+    if (!viewMode || !editForm) return;
+
+    if (isEditing) {
+        viewMode.classList.add('hidden');
+        editForm.classList.remove('hidden');
+    } else {
+        editForm.classList.add('hidden');
+        viewMode.classList.remove('hidden');
+    }
+}
+
+function openProfileModal(startEditing = false) {
+    const modal = document.getElementById('memberProfileModal');
+    if (!modal) return;
+    toggleProfileEdit(Boolean(startEditing));
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeProfileModal() {
+    const modal = document.getElementById('memberProfileModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+function openProgressModal(el) {
+    const modal = document.getElementById('progressDetailModal');
+    if (!modal || !el) return;
+
+    document.getElementById('modalProgressTitle').textContent = el.dataset.title || 'Milestone';
+    document.getElementById('modalProgressCategory').textContent = el.dataset.category || 'General';
+    document.getElementById('modalProgressStatus').textContent = el.dataset.status || 'Active';
+    document.getElementById('modalProgressNote').textContent = el.dataset.note || '';
+
+    const linkEl = document.getElementById('modalProgressLink');
+    if (linkEl) {
+        linkEl.href = el.dataset.link || '{{ route('registry') }}';
+        linkEl.textContent = el.dataset.cta || 'Open Section';
+    }
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeProgressModal() {
+    const modal = document.getElementById('progressDetailModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+        closeProfileModal();
+        closeProgressModal();
+    }
+});
 </script>
 @endsection

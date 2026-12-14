@@ -2,21 +2,34 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuthService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Crypt;
-use App\Models\User;
-use App\Models\Skill;
 
-class AuthController extends Controller 
+class AuthController extends Controller
 {
-    public function showLogin() 
+    public function __construct(
+        protected AuthService $authService
+    ) {}
+
+    public function selectRole(Request $request, string $role)
     {
-        return view('auth.login');
+        $normalizedRole = in_array($role, ['miner', 'admin'], true) ? $role : 'miner';
+        $request->session()->put('selected_role', $normalizedRole);
+
+        return redirect()->route('login', ['role' => $normalizedRole]);
     }
 
-    public function login(Request $request) 
+    public function showLogin(Request $request)
+    {
+        $selectedRole = in_array($request->query('role'), ['miner', 'admin'], true)
+            ? $request->query('role')
+            : $request->session()->get('selected_role', 'miner');
+
+        return view('auth.login', compact('selectedRole'));
+    }
+
+    public function login(Request $request)
     {
         $credentials = $request->validate([
             'email'         => 'required|email',
@@ -28,7 +41,7 @@ class AuthController extends Controller
             $user = Auth::user();
 
             // Ensure the selected login role matches the user's actual role in the database
-            if ($user->role !== $credentials['selected_role']) {
+            if (!$this->authService->hasMatchingRole($user, $credentials['selected_role'])) {
                 Auth::logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
@@ -39,7 +52,8 @@ class AuthController extends Controller
             }
 
             $request->session()->regenerate();
-            
+            $request->session()->forget('selected_role');
+
             // Redirect admins to admin panel and regular miners to user dashboard
             if (Auth::user()->role === 'admin') {
                 return redirect()->route('admin.dashboard');
@@ -53,37 +67,47 @@ class AuthController extends Controller
         ])->withInput($request->only('email', 'selected_role'));
     }
 
-    public function showRegister() 
+    public function showRegister(Request $request)
     {
-        return view('auth.register');
+        $selectedRole = in_array($request->query('role'), ['miner', 'admin'], true)
+            ? $request->query('role')
+            : $request->session()->get('selected_role', 'miner');
+
+        return view('auth.register', compact('selectedRole'));
     }
 
-    public function register(Request $request) 
+    public function register(Request $request)
     {
+        $role = $request->input('role') ?: $request->session()->get('selected_role', 'miner');
+        $rawNationalId = $request->input('text_government_id_number');
+
+        $request->merge([
+            'phone_number'              => preg_replace('/\D/', '', (string) $request->input('phone_number')),
+            'text_government_id_number' => $rawNationalId !== null && trim((string) $rawNationalId) !== ''
+                ? trim((string) $rawNationalId)
+                : null,
+            'role'                      => $role,
+        ]);
+
         $validated = $request->validate([
             'name'                      => 'required|string|max:255',
             'email'                     => 'required|string|email|max:255|unique:users',
-            'phone_number'              => 'required|string|unique:users',
-            'password'                  => 'required|string|min:6',
-            'text_government_id_number' => 'required|string',
-            'admin_code'                => 'nullable|string' // Optional secret code for multi-admin support
+            'phone_number'              => 'required|string|digits:11|unique:users',
+            'password'                  => 'required|string|min:6|confirmed',
+            'text_government_id_number' => 'required_unless:role,admin|nullable|string|min:16|max:16',
+            'role'                      => 'nullable|in:miner,admin',
+            'admin_code'                => 'nullable|string', // Optional secret code for multi-admin support
+        ], [
+            'phone_number.digits'                        => 'Phone number must be exactly 11 digits.',
+            'text_government_id_number.required_unless'  => 'National ID number is required for resident/miner registration.',
+            'text_government_id_number.min'              => 'National ID number must be exactly 16 characters.',
+            'text_government_id_number.max'              => 'National ID number must be exactly 16 characters.',
+            'password.confirmed'                         => 'Password confirmation does not match.',
         ]);
 
-        // Check if the correct secret admin code was entered
-        $role = 'miner';
-        if (!empty($validated['admin_code']) && $validated['admin_code'] === 'AdminSecret2026') {
-            $role = 'admin';
-        }
+        $user = $this->authService->registerUser($validated);
 
-        $user = User::create([
-            'name'                      => $validated['name'],
-            'email'                     => $validated['email'],
-            'phone_number'              => $validated['phone_number'],
-            'password'                  => Hash::make($validated['password']), // Lab 3: Password Hashing
-            'role'                      => $role,                              // Automatically assigned admin or miner
-            'text_government_id_number' => Crypt::encryptString($validated['text_government_id_number']), // Lab 5: AES Encryption
-        ]);
-
+        $request->session()->forget('selected_role');
         Auth::login($user);
 
         // Redirect based on assigned role
@@ -92,6 +116,40 @@ class AuthController extends Controller
         }
 
         return redirect('/dashboard')->with('success', 'Account created successfully!');
+    }
+
+    public function updateProfile(Request $request)
+    {
+        $user = Auth::user();
+
+        if (!$user) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        $request->merge([
+            'phone_number'              => preg_replace('/\D/', '', (string) $request->input('phone_number')),
+            'text_government_id_number' => trim((string) $request->input('text_government_id_number')),
+            'address'                   => trim((string) $request->input('address')),
+        ]);
+
+        $validated = $request->validate([
+            'name'                      => 'required|string|max:255',
+            'email'                     => 'required|string|email|max:255|unique:users,email,' . $user->id,
+            'phone_number'              => 'required|string|digits:11|unique:users,phone_number,' . $user->id,
+            'birthdate'                 => 'nullable|date|before:today',
+            'gender'                    => 'nullable|string|in:Female,Male,Prefer not to say',
+            'address'                   => 'nullable|string|max:255',
+            'text_government_id_number' => 'required|string|min:16|max:16',
+        ], [
+            'phone_number.digits'           => 'Phone number must be exactly 11 digits.',
+            'birthdate.before'              => 'Birthdate must be a valid date in the past.',
+            'text_government_id_number.min' => 'National ID number must be exactly 16 characters.',
+            'text_government_id_number.max' => 'National ID number must be exactly 16 characters.',
+        ]);
+
+        $this->authService->updateUserProfile($user, $validated);
+
+        return back()->with('success', 'Full profile updated successfully!');
     }
 
     public function dashboard()
@@ -107,16 +165,7 @@ class AuthController extends Controller
             abort(403, 'Unauthorized access. Administrators cannot access the user dashboard.');
         }
 
-        $decryptedId = 'N/A';
-
-        // Decrypt the Government ID for display on the regular user dashboard card
-        if ($user->text_government_id_number) {
-            try {
-                $decryptedId = Crypt::decryptString($user->text_government_id_number);
-            } catch (\Exception $e) {
-                $decryptedId = 'Decryption Error';
-            }
-        }
+        $decryptedId = $this->authService->decryptGovernmentId($user->text_government_id_number);
 
         return view('dashboard', compact('decryptedId'));
     }
@@ -129,46 +178,12 @@ class AuthController extends Controller
             abort(403, 'Unauthorized access. Only administrators can access the admin dashboard.');
         }
 
-        // Fetch all users and all registered skills across the platform for admin overview
-        $users = User::all();
-        $skills = Skill::with('user')->get();
+        $data = $this->authService->getAdminDashboardData();
 
-        $totalAccounts = $users->count();
-        $totalMiners   = $users->where('role', 'miner')->count();
-        $totalAdmins   = $users->where('role', 'admin')->count();
-        $totalSkills   = $skills->count();
-
-        // Group skills by category for the bar chart
-        $groupedByCategory = $skills->groupBy(function ($skill) {
-            return $skill->category ?: 'Uncategorized';
-        })->map->count();
-
-        $chartCategories     = $groupedByCategory->keys()->values();
-        $chartCategoryCounts = $groupedByCategory->values();
-
-        // Group skills by proficiency level if needed for additional breakdown
-        $groupedByProficiency = $skills->groupBy(function ($skill) {
-            return $skill->proficiency ?: 'Unspecified';
-        })->map->count();
-
-        $chartProficiencies     = $groupedByProficiency->keys()->values();
-        $chartProficiencyCounts = $groupedByProficiency->values();
-
-        return view('admin.dashboard', compact(
-            'users',
-            'skills',
-            'totalAccounts',
-            'totalMiners',
-            'totalAdmins',
-            'totalSkills',
-            'chartCategories',
-            'chartCategoryCounts',
-            'chartProficiencies',
-            'chartProficiencyCounts'
-        ));
+        return view('admin.dashboard', $data);
     }
 
-    public function logout(Request $request) 
+    public function logout(Request $request)
     {
         Auth::logout();
         $request->session()->invalidate();

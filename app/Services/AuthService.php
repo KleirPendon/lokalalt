@@ -14,9 +14,13 @@ class AuthService
         return $user->role === $selectedRole;
     }
 
-    public function resolveRegistrationRole(?string $adminCode): string
+    public function resolveRegistrationRole(?string $selectedRole = null, ?string $adminCode = null): string
     {
-        if (!empty($adminCode) && $adminCode === 'AdminSecret2026') {
+        if (in_array($selectedRole, ['admin', 'miner'], true)) {
+            return $selectedRole;
+        }
+
+        if (!empty($adminCode) && trim((string) $adminCode) === 'AdminSecret2026') {
             return 'admin';
         }
 
@@ -25,16 +29,58 @@ class AuthService
 
     public function registerUser(array $data): User
     {
-        $role = $this->resolveRegistrationRole($data['admin_code'] ?? null);
+        $role = $this->resolveRegistrationRole(
+            $data['role'] ?? null,
+            $data['admin_code'] ?? null
+        );
+        $cleanPhone = preg_replace('/\D/', '', (string) ($data['phone_number'] ?? ''));
+        $cleanNationalId = trim((string) ($data['text_government_id_number'] ?? ''));
 
         return User::create([
-            'name'                      => $data['name'],
-            'email'                     => $data['email'],
-            'phone_number'              => $data['phone_number'],
+            'name'                      => trim((string) $data['name']),
+            'email'                     => strtolower(trim((string) $data['email'])),
+            'phone_number'              => $cleanPhone,
             'password'                  => Hash::make($data['password']),
             'role'                      => $role,
-            'text_government_id_number' => Crypt::encryptString($data['text_government_id_number']),
+            'text_government_id_number' => $cleanNationalId !== ''
+                ? Crypt::encryptString($cleanNationalId)
+                : null,
         ]);
+    }
+
+    public function updateUserProfile(User $user, array $data): User
+    {
+        $cleanPhone = preg_replace('/\D/', '', (string) ($data['phone_number'] ?? $user->phone_number));
+        $cleanNationalId = trim((string) ($data['text_government_id_number'] ?? ''));
+
+        $gender = isset($data['gender']) && trim((string) $data['gender']) !== ''
+            ? trim((string) $data['gender'])
+            : null;
+
+        $address = isset($data['address']) && trim((string) $data['address']) !== ''
+            ? trim((string) $data['address'])
+            : null;
+
+        $birthdate = !empty($data['birthdate'])
+            ? $data['birthdate']
+            : null;
+
+        $payload = [
+            'name'         => trim((string) $data['name']),
+            'email'        => strtolower(trim((string) $data['email'])),
+            'phone_number' => $cleanPhone,
+            'birthdate'    => $birthdate,
+            'gender'       => $gender,
+            'address'      => $address,
+        ];
+
+        if ($cleanNationalId !== '') {
+            $payload['text_government_id_number'] = Crypt::encryptString($cleanNationalId);
+        }
+
+        $user->update($payload);
+
+        return $user->fresh();
     }
 
     public function decryptGovernmentId(?string $encryptedId): string
@@ -52,7 +98,7 @@ class AuthService
 
     public function getAdminDashboardData(): array
     {
-        $users = User::all();
+        $users = User::select('id', 'role')->get();
         $skills = Skill::with('user')->get();
 
         $groupedByCategory = $skills->groupBy(function ($skill) {

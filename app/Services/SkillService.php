@@ -13,14 +13,14 @@ class SkillService
 {
     public function getDashboardData(User $user): array
     {
-        $decryptedId = null;
+        $decryptedId = 'N/A';
 
         try {
-            if ($user->text_government_id_number) {
+            if (!empty($user->text_government_id_number)) {
                 $decryptedId = Crypt::decryptString($user->text_government_id_number);
             }
         } catch (\Throwable $e) {
-            $decryptedId = $user->text_government_id_number;
+            $decryptedId = 'Decryption Error';
         }
 
         return [
@@ -33,7 +33,7 @@ class SkillService
     {
         if ($user->role === 'admin') {
             return [
-                'skills' => Skill::with('user')->latest()->get(),
+                'skills' => Skill::with('user:id,name,email,phone_number,role')->latest()->get(),
                 'layout' => 'layouts.admin',
             ];
         }
@@ -46,14 +46,15 @@ class SkillService
 
     public function createSkill(User $user, array $data): Skill
     {
-        $category = $data['category'] === 'Others'
-            ? $data['other_category']
-            : $data['category'];
+        $rawCategory = trim((string) ($data['category'] ?? ''));
+        $category = $rawCategory === 'Others'
+            ? trim((string) ($data['other_category'] ?? 'Others'))
+            : $rawCategory;
 
         return $user->skills()->create([
             'category'          => $category,
-            'skill_name'        => $data['skill_name'],
-            'proficiency_level' => $data['proficiency_level'],
+            'skill_name'        => trim((string) $data['skill_name']),
+            'proficiency_level' => trim((string) $data['proficiency_level']),
         ]);
     }
 
@@ -78,8 +79,8 @@ class SkillService
     {
         Notification::create([
             'user_id' => $adminId,
-            'title'   => $data['title'],
-            'message' => $data['message'],
+            'title'   => trim((string) $data['title']),
+            'message' => trim((string) $data['message']),
             'type'    => 'ANNOUNCEMENT',
         ]);
 
@@ -96,28 +97,28 @@ class SkillService
     {
         return Contact::create([
             'user_id' => $userId,
-            'subject' => $data['subject'],
-            'message' => $data['message'],
+            'subject' => trim((string) $data['subject']),
+            'message' => trim((string) $data['message']),
         ]);
     }
 
     public function getInquiries(): Collection
     {
-        return Contact::with('user')->latest()->get();
+        return Contact::with('user:id,name,email,phone_number,role')->latest()->get();
     }
 
     public function getCsvExportData(): array
     {
-        $skills = Skill::with('user')->get();
+        $skills = Skill::with('user:id,name,email')->latest()->get();
         $rows = [];
 
         foreach ($skills as $skill) {
             $rows[] = [
-                $skill->user->name ?? 'Unknown',
-                $skill->user->email ?? 'N/A',
-                $skill->category,
-                $skill->skill_name,
-                $skill->proficiency_level,
+                $this->sanitizeCsvValue($skill->user->name ?? 'Unknown'),
+                $this->sanitizeCsvValue($skill->user->email ?? 'N/A'),
+                $this->sanitizeCsvValue($skill->category),
+                $this->sanitizeCsvValue($skill->skill_name),
+                $this->sanitizeCsvValue($skill->proficiency_level),
                 $skill->created_at ? $skill->created_at->format('Y-m-d H:i') : '',
             ];
         }
@@ -132,9 +133,20 @@ class SkillService
     public function getReportsSummary(): array
     {
         return [
-            'skills'      => Skill::with('user')->get(),
+            'skills'      => Skill::with('user:id,name,email,role')->latest()->get(),
             'totalMiners' => User::where('role', 'miner')->count(),
             'totalSkills' => Skill::count(),
         ];
+    }
+
+    private function sanitizeCsvValue(mixed $value): string
+    {
+        $string = (string) $value;
+
+        if ($string !== '' && preg_match('/^[=+\-@\t\r]/', $string)) {
+            return "'" . $string;
+        }
+
+        return $string;
     }
 }

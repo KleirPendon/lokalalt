@@ -2,19 +2,26 @@
 
 @section('content')
 @php
-    $isAdmin = auth()->user()->role === 'admin';
+    $isAdmin = auth()->user()?->role === 'admin';
     $userApplications = $userApplications ?? collect();
     $userSkills = $userSkills ?? collect();
-    $applications = $applications ?? collect();
+    $searchTerm = trim((string) request('search', ''));
+
+    $filteredOpportunities = collect($opportunities ?? [])->when($searchTerm !== '', function ($collection) use ($searchTerm) {
+        $needle = mb_strtolower($searchTerm);
+        return $collection->filter(function ($opp) use ($needle) {
+            $haystack = mb_strtolower(implode(' ', [
+                (string) ($opp->title ?? ''),
+                (string) ($opp->type ?? ''),
+                (string) ($opp->description ?? ''),
+                (string) ($opp->location ?? ''),
+            ]));
+            return str_contains($haystack, $needle);
+        });
+    });
 @endphp
 
 <div class="space-y-4">
-
-    @if(session('success'))
-        <div class="bg-emerald-100 border border-emerald-300 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold">
-            {{ session('success') }}
-        </div>
-    @endif
 
     @if(session('error'))
         <div class="bg-red-100 border border-red-300 text-red-800 px-4 py-2.5 rounded-xl text-xs font-semibold">
@@ -32,73 +39,72 @@
     <div class="bg-white rounded-2xl p-5 border border-sage-200 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
         <div>
             <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">Community Board</span>
-            <h1 class="text-xl font-bold text-sage-800 mt-1">🌱 Livelihood Opportunities & Training</h1>
+            <h1 class="text-xl font-bold text-sage-800 mt-1 flex items-center gap-2">
+                <svg class="w-5 h-5 text-sage-700 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                </svg>
+                <span>Livelihood Opportunities &amp; Training</span>
+            </h1>
             <p class="text-gray-500 text-xs mt-0.5">
                 Explore alternative livelihood options, TESDA training programs, and local community cooperative projects.
             </p>
         </div>
-        <span class="bg-sage-600 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm">
-            {{ isset($opportunities) ? $opportunities->count() : 0 }} Active Posts
-        </span>
+
+        <div class="flex items-center gap-2.5">
+            <span class="bg-sage-100 text-sage-800 font-bold text-xs px-3.5 py-2 rounded-xl">
+                {{ $filteredOpportunities->count() }} Active {{ Str::plural('Post', $filteredOpportunities->count()) }}
+            </span>
+
+            @if($isAdmin)
+                <button type="button"
+                        onclick="openAddOpportunityModal()"
+                        class="bg-sage-700 hover:bg-sage-800 text-white font-semibold text-xs px-4 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5">
+                    <span>+</span>
+                    <span>Add Opportunity</span>
+                </button>
+            @endif
+        </div>
     </div>
 
-    <!-- Admin Post Opportunity Form (Only visible to Admins) -->
-    @if($isAdmin)
-    <div class="bg-white rounded-2xl p-5 border border-sage-200 shadow-sm space-y-3">
-        <h2 class="text-sm font-bold text-sage-800 flex items-center space-x-2">
-            <span>➕</span>
-            <span>Post New Livelihood Opportunity</span>
-        </h2>
-        <form action="{{ route('opportunities.store') }}" method="POST" class="space-y-3">
-            @csrf
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Opportunity Type / Tag</label>
-                    <select name="type" required class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs bg-white">
-                        <option value="TESDA Program">TESDA Program</option>
-                        <option value="LGU Micro-Job">LGU Micro-Job</option>
-                        <option value="Community Grant">Community Grant</option>
-                        <option value="Agricultural Advisory">Agricultural Advisory</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Title</label>
-                    <input type="text" name="title" placeholder="e.g., Heavy Equipment Operator Training" required
-                           class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
-                </div>
-            </div>
-
-            <div>
-                <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Description</label>
-                <textarea name="description" rows="2" placeholder="Brief description of the program or grant..." required
-                          class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs"></textarea>
-            </div>
-
-            <div>
-                <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Location / Venue</label>
-                <input type="text" name="location" placeholder="e.g., Surigao Municipal Hub" required
-                       class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
-            </div>
-
-            <button type="submit" class="w-full bg-sage-600 hover:bg-sage-700 text-white font-medium py-2.5 rounded-xl shadow-sm transition text-xs">
-                Publish Opportunity
-            </button>
-        </form>
-    </div>
-    @endif
+    <!-- Search Bar -->
+    <form action="{{ route('opportunities') }}" method="GET" class="flex items-center gap-2">
+        <div class="relative flex-1 max-w-md">
+            <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <input type="text" name="search" value="{{ $searchTerm }}" placeholder="Filter by title, program type, or location..."
+                   class="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-sage-200 text-xs text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-sage-600 transition">
+        </div>
+        @if($searchTerm !== '')
+            <a href="{{ route('opportunities') }}" class="px-3 py-2 rounded-xl bg-white border border-sage-200 text-xs font-semibold text-gray-600 hover:bg-sage-50 transition">
+                Clear
+            </a>
+        @endif
+    </form>
 
     <!-- Opportunities Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        @forelse($opportunities ?? [] as $opp)
+        @forelse($filteredOpportunities as $opp)
             @php
                 $existingApp = $userApplications[$opp->id] ?? null;
+                $oppStatusLabel = $isAdmin
+                    ? 'Admin View (Monitoring)'
+                    : ($existingApp->status ?? 'Open for Application');
             @endphp
-            <div class="bg-white rounded-2xl p-4 border border-sage-200 shadow-sm flex flex-col justify-between space-y-3 hover:border-sage-300 transition">
+            <div onclick="handleOpportunityCardClick(event, this)"
+                 data-id="{{ $opp->id }}"
+                 data-type='@json($opp->type ?? "Opportunity")'
+                 data-title='@json($opp->title ?? "Untitled Opportunity")'
+                 data-description='@json($opp->description ?? "No description provided.")'
+                 data-location='@json($opp->location ?? "N/A")'
+                 data-status='@json($oppStatusLabel)'
+                 data-date='@json(optional($opp->created_at)->format("M d, Y") ?? "N/A")'
+                 class="bg-white rounded-2xl p-4 border border-sage-200 shadow-sm flex flex-col justify-between space-y-3 hover:border-sage-400 hover:bg-sage-50/30 cursor-pointer transition">
                 <div>
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">{{ $opp->type }}</span>
                         @if($isAdmin)
-                            <form action="{{ route('opportunities.destroy', $opp->id) }}" method="POST">
+                            <form onclick="event.stopPropagation();" action="{{ route('opportunities.destroy', $opp->id) }}" method="POST" onsubmit="return confirm('Delete this opportunity?');" class="inline">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit" class="text-red-500 hover:text-red-700 text-xs font-semibold px-2 py-1 bg-white border border-red-200 rounded-lg shadow-sm">
@@ -107,165 +113,181 @@
                             </form>
                         @endif
                     </div>
-                    <h3 class="text-sm font-bold text-sage-800 mt-2">{{ $opp->title }}</h3>
-                    <p class="text-[11px] text-gray-500 mt-1.5 leading-relaxed">
+                    <h3 class="text-sm font-bold text-sage-900 mt-2">{{ $opp->title }}</h3>
+                    <p class="text-[11px] text-gray-500 mt-1.5 leading-relaxed line-clamp-3">
                         {{ $opp->description }}
                     </p>
                 </div>
-                <div class="pt-3 border-t border-sage-100 flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-sage-700 font-semibold">📍 {{ $opp->location }}</span>
 
-                    @if(!$isAdmin)
-                        @if($existingApp)
-                            @php
-                                $badgeClass = match($existingApp->status) {
-                                    'Approved' => 'bg-emerald-100 text-emerald-800 border-emerald-200',
-                                    'Rejected' => 'bg-red-100 text-red-800 border-red-200',
-                                    default    => 'bg-amber-100 text-amber-800 border-amber-200',
-                                };
-                            @endphp
-                            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full border {{ $badgeClass }}">
-                                {{ $existingApp->status }}
-                            </span>
+                <div class="pt-3 border-t border-sage-100 flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-sage-700 font-semibold inline-flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5 text-sage-600 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        <span>{{ $opp->location }}</span>
+                    </span>
+
+                    <div onclick="event.stopPropagation();" class="cursor-default">
+                        @if(!$isAdmin)
+                            @if($existingApp)
+                                @php
+                                    $badgeClass = match($existingApp->status) {
+                                        'Approved' => 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                                        'Rejected' => 'bg-red-100 text-red-800 border-red-200',
+                                        default    => 'bg-amber-100 text-amber-800 border-amber-200',
+                                    };
+                                @endphp
+                                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full border {{ $badgeClass }}">
+                                    {{ $existingApp->status }}
+                                </span>
+                            @else
+                                <button type="button"
+                                        onclick="openApplyModal({{ $opp->id }}, @js($opp->title))"
+                                        class="bg-sage-600 hover:bg-sage-700 text-white text-[11px] font-medium px-3 py-1.5 rounded-xl transition shadow-sm">
+                                    Apply Now
+                                </button>
+                            @endif
                         @else
-                            <button type="button"
-                                    onclick="openApplyModal({{ $opp->id }}, @js($opp->title))"
-                                    class="bg-sage-600 hover:bg-sage-700 text-white text-[11px] font-medium px-3 py-1.5 rounded-xl transition shadow-sm">
-                                Apply Now
-                            </button>
+                            <span class="text-[10px] text-gray-400 italic">Admin View (Monitoring)</span>
                         @endif
-                    @else
-                        <span class="text-[10px] text-gray-400 italic">Admin View (Monitoring)</span>
-                    @endif
+                    </div>
                 </div>
             </div>
         @empty
-            <!-- Fallback Static Cards kung wala pay database records -->
-            <div class="bg-white rounded-2xl p-4 border border-sage-200 shadow-sm flex flex-col justify-between space-y-3 hover:border-sage-300 transition">
-                <div>
-                    <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">TESDA Program</span>
-                    <h3 class="text-sm font-bold text-sage-800 mt-2">Agro-Forestry & Crop Production</h3>
-                    <p class="text-[11px] text-gray-500 mt-1.5">A comprehensive certification course covering sustainable organic farming and crop management.</p>
-                </div>
-                <div class="pt-3 border-t border-sage-100 flex items-center justify-between">
-                    <span class="text-[11px] text-sage-700 font-semibold">📍 Surigao Hub</span>
-                    <span class="text-[10px] text-gray-400 italic">Sample Post</span>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-2xl p-4 border border-sage-200 shadow-sm flex flex-col justify-between space-y-3 hover:border-sage-300 transition">
-                <div>
-                    <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">LGU Micro-Job</span>
-                    <h3 class="text-sm font-bold text-sage-800 mt-2">Equipment Maintenance Co-op</h3>
-                    <p class="text-[11px] text-gray-500 mt-1.5">Transition heavy machinery skills into municipal infrastructure and maintenance operations.</p>
-                </div>
-                <div class="pt-3 border-t border-sage-100 flex items-center justify-between">
-                    <span class="text-[11px] text-sage-700 font-semibold">📍 Municipal Center</span>
-                    <span class="text-[10px] text-gray-400 italic">Sample Post</span>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-2xl p-4 border border-sage-200 shadow-sm flex flex-col justify-between space-y-3 hover:border-sage-300 transition">
-                <div>
-                    <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">Community Grant</span>
-                    <h3 class="text-sm font-bold text-sage-800 mt-2">Small Business Start-Up Grant</h3>
-                    <p class="text-[11px] text-gray-500 mt-1.5">Financial assistance and mentorship for launching local micro-businesses and cooperatives.</p>
-                </div>
-                <div class="pt-3 border-t border-sage-100 flex items-center justify-between">
-                    <span class="text-[11px] text-sage-700 font-semibold">📍 Livelihood Desk</span>
-                    <span class="text-[10px] text-gray-400 italic">Sample Post</span>
-                </div>
+            <div class="col-span-full bg-white rounded-2xl p-8 border border-sage-200 text-center text-xs text-gray-400">
+                {{ $searchTerm !== '' ? 'No opportunities matched "' . $searchTerm . '".' : 'No livelihood opportunities posted yet.' }}
             </div>
         @endforelse
     </div>
 
-    <!-- Admin Opportunity Applications Review Queue -->
-    @if($isAdmin)
-    <div class="bg-white rounded-2xl p-5 border border-sage-200 shadow-sm space-y-3">
-        <div class="flex items-center justify-between">
-            <div>
-                <h2 class="text-sm font-bold text-sage-800">📋 Submitted Opportunity Applications</h2>
-                <p class="text-[11px] text-gray-500">Review resident screening details and approve or reject applications.</p>
+    <!-- Opportunity Details Modal -->
+    <div id="opportunityDetailModal"
+         onclick="if (event.target === this) closeOpportunityDetailModal();"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+        <div class="bg-white rounded-2xl border border-sage-200 max-w-md w-full p-5 shadow-lg space-y-4">
+            <div class="flex items-start justify-between border-b border-sage-100 pb-3">
+                <div>
+                    <span id="modalOppType" class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">Program Type</span>
+                    <h3 id="modalOppTitle" class="text-base font-bold text-sage-800 mt-1.5">Opportunity Title</h3>
+                </div>
+                <button type="button" onclick="closeOpportunityDetailModal()" class="text-gray-400 hover:text-gray-700 text-lg font-bold leading-none">&times;</button>
             </div>
-            <span class="bg-sage-100 text-sage-800 text-[10px] font-bold px-2.5 py-1 rounded-full">
-                {{ $applications->count() }} Total
-            </span>
-        </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                    <tr class="border-b border-sage-200 text-[10px] text-sage-700 uppercase tracking-wider bg-sage-50/50">
-                        <th class="py-2 px-2.5 font-bold">Applicant</th>
-                        <th class="py-2 px-2.5 font-bold">Opportunity</th>
-                        <th class="py-2 px-2.5 font-bold">Competency &amp; Availability</th>
-                        <th class="py-2 px-2.5 font-bold">Motivation / Experience</th>
-                        <th class="py-2 px-2.5 font-bold">Status</th>
-                        <th class="py-2 px-2.5 font-bold text-center">Decision</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-sage-100">
-                    @forelse($applications as $app)
-                        <tr class="hover:bg-sage-50/60 transition">
-                            <td class="py-2.5 px-2.5 font-bold text-gray-800">
-                                {{ $app->user->name ?? 'Unknown User' }}
-                                <div class="text-[10px] font-normal text-gray-400">{{ $app->user->phone_number ?? '' }}</div>
-                            </td>
-                            <td class="py-2.5 px-2.5 font-semibold text-sage-800">
-                                {{ $app->opportunity->title ?? 'Program Removed' }}
-                            </td>
-                            <td class="py-2.5 px-2.5 text-[11px] text-gray-700">
-                                <div class="font-semibold">{{ $app->skill->skill_name ?? 'N/A' }}</div>
-                                <div class="text-[10px] text-gray-500">{{ $app->availability ?? 'N/A' }}</div>
-                            </td>
-                            <td class="py-2.5 px-2.5 text-[11px] text-gray-600 max-w-xs">
-                                {{ $app->motivation ?? 'No details provided.' }}
-                            </td>
-                            <td class="py-2.5 px-2.5">
-                                @php
-                                    $statusStyle = match($app->status) {
-                                        'Approved' => 'bg-emerald-100 text-emerald-800',
-                                        'Rejected' => 'bg-red-100 text-red-800',
-                                        default    => 'bg-amber-100 text-amber-800',
-                                    };
-                                @endphp
-                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $statusStyle }}">
-                                    {{ $app->status }}
-                                </span>
-                            </td>
-                            <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
-                                <form action="{{ route('admin.applications.status', $app->id) }}" method="POST" class="inline">
-                                    @csrf
-                                    <input type="hidden" name="status" value="Approved">
-                                    <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold px-2.5 py-1 rounded-md transition">
-                                        Approve
-                                    </button>
-                                </form>
-                                <form action="{{ route('admin.applications.status', $app->id) }}" method="POST" class="inline ml-1">
-                                    @csrf
-                                    <input type="hidden" name="status" value="Rejected">
-                                    <button type="submit" class="bg-red-600 hover:bg-red-700 text-white text-[10px] font-semibold px-2.5 py-1 rounded-md transition">
-                                        Reject
-                                    </button>
-                                </form>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="6" class="text-center py-6 text-gray-400 text-xs">
-                                No opportunity applications submitted yet.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100">
+                    <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Location / Venue</p>
+                    <p id="modalOppLocation" class="font-semibold text-sage-800 mt-0.5">Location</p>
+                </div>
+                <div class="p-3 rounded-xl bg-sage-50 border border-sage-100">
+                    <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Status / Posted</p>
+                    <p id="modalOppStatus" class="font-semibold text-sage-800 mt-0.5">Status</p>
+                    <p id="modalOppDate" class="text-[10px] text-gray-400 mt-0.5">Date</p>
+                </div>
+            </div>
+
+            <div class="p-3 rounded-xl border border-sage-100 bg-white space-y-1 text-xs">
+                <p class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Program Overview</p>
+                <p id="modalOppDescription" class="text-xs text-gray-700 leading-relaxed whitespace-pre-line pt-0.5">Description</p>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="closeOpportunityDetailModal()" class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition">
+                    Close
+                </button>
+                @if(!$isAdmin)
+                    <button type="button"
+                            id="modalOppApplyBtn"
+                            onclick="triggerApplyFromDetailModal()"
+                            class="px-4 py-2 rounded-xl bg-sage-700 hover:bg-sage-800 text-white text-xs font-semibold shadow-sm transition">
+                        Apply Now
+                    </button>
+                @endif
+            </div>
         </div>
     </div>
+
+    <!-- Admin Add Opportunity Modal -->
+    @if($isAdmin)
+    <div id="addOpportunityModal"
+         onclick="if (event.target === this) closeAddOpportunityModal();"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+        <div class="bg-white rounded-2xl border border-sage-200 max-w-md w-full p-5 shadow-lg space-y-4">
+            <div class="flex items-start justify-between border-b border-sage-100 pb-2.5">
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-sage-600">Community Board</span>
+                    <h3 class="text-base font-bold text-sage-800 mt-0.5">+ Post New Livelihood Opportunity</h3>
+                </div>
+                <button type="button" onclick="closeAddOpportunityModal()" class="text-gray-400 hover:text-gray-700 text-lg font-bold leading-none">&times;</button>
+            </div>
+
+            <form action="{{ route('opportunities.store') }}" method="POST" class="space-y-3">
+                @csrf
+
+                <div>
+                    <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Opportunity Type / Tag</label>
+                    <select name="type" required class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs bg-white">
+                        <option value="TESDA Program" {{ old('type') === 'TESDA Program' ? 'selected' : '' }}>TESDA Program</option>
+                        <option value="LGU Micro-Job" {{ old('type') === 'LGU Micro-Job' ? 'selected' : '' }}>LGU Micro-Job</option>
+                        <option value="Community Grant" {{ old('type') === 'Community Grant' ? 'selected' : '' }}>Community Grant</option>
+                        <option value="Agricultural Advisory" {{ old('type') === 'Agricultural Advisory' ? 'selected' : '' }}>Agricultural Advisory</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Title</label>
+                    <input type="text" name="title" value="{{ old('title') }}" placeholder="e.g., Heavy Equipment Operator Training" required
+                           class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                </div>
+
+                <div>
+                    <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Description</label>
+                    <textarea name="description" rows="3" placeholder="Brief description of the program or grant..." required
+                              class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">{{ old('description') }}</textarea>
+                </div>
+
+                <div>
+                    <label class="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Location / Venue</label>
+                    <input type="text" name="location" value="{{ old('location') }}" placeholder="e.g., Surigao Municipal Hub" required
+                           class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeAddOpportunityModal()" class="px-3.5 py-2 rounded-xl border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-sage-700 hover:bg-sage-800 text-white text-xs font-semibold shadow-sm">
+                        Publish Opportunity
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+    function openAddOpportunityModal() {
+        const modal = document.getElementById('addOpportunityModal');
+        if (modal) {
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+    }
+
+    function closeAddOpportunityModal() {
+        const modal = document.getElementById('addOpportunityModal');
+        if (modal) {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+    }
+    </script>
     @endif
 
     <!-- Miner Application Screening Modal -->
     @if(!$isAdmin)
-    <div id="applyModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+    <div id="applyModal"
+         onclick="if (event.target === this) closeApplyModal();"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
         <div class="bg-white rounded-2xl border border-sage-200 max-w-md w-full p-5 shadow-lg space-y-4">
             <div class="flex items-start justify-between border-b border-sage-100 pb-2.5">
                 <div>
@@ -293,7 +315,7 @@
                         </label>
                         <select name="skill_id" required class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs bg-white">
                             @foreach($userSkills as $skill)
-                                <option value="{{ $skill->id }}">
+                                <option value="{{ $skill->id }}" {{ (string) old('skill_id') === (string) $skill->id ? 'selected' : '' }}>
                                     {{ $skill->skill_name }} ({{ $skill->category }} - {{ $skill->proficiency_level }})
                                 </option>
                             @endforeach
@@ -305,9 +327,9 @@
                             Availability
                         </label>
                         <select name="availability" required class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs bg-white">
-                            <option value="Available Immediately">Available Immediately</option>
-                            <option value="Needs Short Training First">Needs Short Training First</option>
-                            <option value="Flexible / Part-Time">Flexible / Part-Time</option>
+                            <option value="Available Immediately" {{ old('availability') === 'Available Immediately' ? 'selected' : '' }}>Available Immediately</option>
+                            <option value="Needs Short Training First" {{ old('availability') === 'Needs Short Training First' ? 'selected' : '' }}>Needs Short Training First</option>
+                            <option value="Flexible / Part-Time" {{ old('availability') === 'Flexible / Part-Time' ? 'selected' : '' }}>Flexible / Part-Time</option>
                         </select>
                     </div>
 
@@ -317,7 +339,7 @@
                         </label>
                         <textarea name="motivation" rows="3" required minlength="15" maxlength="1000"
                                   placeholder="Share your experience or why you want to join this livelihood program..."
-                                  class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs"></textarea>
+                                  class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:ring-2 focus:ring-sage-600 outline-none text-xs">{{ old('motivation') }}</textarea>
                     </div>
 
                     <div class="flex justify-end gap-2 pt-2">
@@ -362,4 +384,80 @@
     @endif
 
 </div>
+
+<script>
+let selectedOpportunityForApply = null;
+
+function parseOppDatasetValue(rawValue, fallback) {
+    if (!rawValue) return fallback;
+    try {
+        const parsed = JSON.parse(rawValue);
+        return parsed ?? fallback;
+    } catch (e) {
+        return rawValue;
+    }
+}
+
+function handleOpportunityCardClick(event, el) {
+    const selection = window.getSelection ? window.getSelection().toString().trim() : '';
+    if (selection.length > 0) return;
+
+    openOpportunityDetailModal(el);
+}
+
+function openOpportunityDetailModal(el) {
+    const modal = document.getElementById('opportunityDetailModal');
+    if (!modal || !el) return;
+
+    const oppId = el.dataset.id || null;
+    const oppType = parseOppDatasetValue(el.dataset.type, 'Opportunity');
+    const oppTitle = parseOppDatasetValue(el.dataset.title, 'Untitled Opportunity');
+    const oppDescription = parseOppDatasetValue(el.dataset.description, 'No description provided.');
+    const oppLocation = parseOppDatasetValue(el.dataset.location, 'N/A');
+    const oppStatus = parseOppDatasetValue(el.dataset.status, 'Open for Application');
+    const oppDate = parseOppDatasetValue(el.dataset.date, 'N/A');
+
+    selectedOpportunityForApply = { id: oppId, title: oppTitle };
+
+    document.getElementById('modalOppType').textContent = oppType;
+    document.getElementById('modalOppTitle').textContent = oppTitle;
+    document.getElementById('modalOppDescription').textContent = oppDescription;
+    document.getElementById('modalOppLocation').textContent = oppLocation;
+    document.getElementById('modalOppStatus').textContent = oppStatus;
+    document.getElementById('modalOppDate').textContent = oppDate !== 'N/A' ? `Posted ${oppDate}` : '';
+
+    const applyBtn = document.getElementById('modalOppApplyBtn');
+    if (applyBtn) {
+        const alreadyApplied = oppStatus !== 'Open for Application';
+        applyBtn.classList.toggle('hidden', alreadyApplied);
+    }
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeOpportunityDetailModal() {
+    const modal = document.getElementById('opportunityDetailModal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+function triggerApplyFromDetailModal() {
+    const current = selectedOpportunityForApply;
+    closeOpportunityDetailModal();
+    if (current && current.id && typeof openApplyModal === 'function') {
+        openApplyModal(current.id, current.title);
+    }
+}
+
+document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+        closeOpportunityDetailModal();
+        if (typeof closeApplyModal === 'function') closeApplyModal();
+        if (typeof closeAddOpportunityModal === 'function') closeAddOpportunityModal();
+    }
+});
+</script>
 @endsection
